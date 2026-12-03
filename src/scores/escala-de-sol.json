@@ -1,0 +1,15 @@
+{
+  "title": "Escala de Sol",
+  "timeSignature": { "beats": 4, "beatValue": 4 },
+  "bpm": 72,
+  "notes": [
+    { "pitch": "G4", "beats": 1 },
+    { "pitch": "A4", "beats": 1 },
+    { "pitch": "B4", "beats": 1 },
+    { "pitch": "C5", "beats": 1 },
+    { "pitch": "D5", "beats": 1 },
+    { "pitch": "E5", "beats": 1 },
+    { "pitch": "F#5", "beats": 1 },
+    { "pitch": "G5", "beats": 1 }
+  ]
+}

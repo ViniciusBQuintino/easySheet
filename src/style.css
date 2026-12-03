@@ -1,0 +1,103 @@
+:root {
+  color: #1d1914;
+  background: #ebe4d6;
+  font-family: "Segoe UI", sans-serif;
+  line-height: 1.4;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+}
+
+.app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 28px 20px 48px;
+}
+
+header h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2rem;
+  font-weight: 600;
+}
+
+header p {
+  margin: 6px 0 0;
+  color: #5e564c;
+}
+
+.panel {
+  margin-top: 20px;
+  background: #f7f3ea;
+  border: 1px solid #d9d0c2;
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.controls, .edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: end;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: #5e564c;
+}
+
+input[type="number"], select {
+  font: inherit;
+  color: inherit;
+  background: white;
+  border: 1px solid #cfc5b6;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 88px;
+}
+
+button {
+  font: inherit;
+  border: 1px solid #1d1914;
+  background: #1d1914;
+  color: #f7f3ea;
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: #1d1914;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sheet {
+  margin-top: 14px;
+  overflow-x: auto;
+  background: #fffdf8;
+  border-radius: 10px;
+  border: 1px solid #e4dccb;
+}
+
+svg { display: block; }
+
+.status {
+  min-height: 1.4em;
+  margin: 12px 0 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.15rem;
+}
+
+.status[data-judgment="correct"] { color: #1f7a45; }
+.status[data-judgment="close"] { color: #9a6408; }
+.status[data-judgment="wrong"] { color: #a33b32; }
