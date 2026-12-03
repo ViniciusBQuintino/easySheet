@@ -10,6 +10,14 @@ export function insertNote(score: Score, index: number, note: NoteEvent): Score 
   return { ...score, notes }
 }
 
+export function moveNote(score: Score, fromIndex: number, toIndex: number): Score {
+  const note = score.notes[fromIndex]
+  if (!note) throw new ScoreError('Índice inválido.')
+  const remaining = removeNote(score, fromIndex)
+  const index = Math.max(0, Math.min(toIndex, remaining.notes.length))
+  return insertNote(remaining, index, note)
+}
+
 export function removeNote(score: Score, index: number): Score {
   assertIndex(score, index)
   return { ...score, notes: score.notes.filter((_, noteIndex) => noteIndex !== index) }
@@ -37,6 +45,12 @@ export function changeBeats(score: Score, index: number, beats: number): Score {
 export function setBpm(score: Score, bpm: number): Score {
   if (!Number.isFinite(bpm) || bpm <= 0) throw new ScoreError('BPM precisa ser maior que zero.')
   return { ...score, bpm }
+}
+
+export function setTimeSignature(score: Score, beats: number, beatValue: number): Score {
+  const allowed = beats === 2 || beats === 3 || beats === 4
+  if (!allowed || beatValue !== 4) throw new ScoreError('Compasso inválido.')
+  return { ...score, timeSignature: { beats, beatValue } }
 }
 
 function assertIndex(score: Score, index: number): NoteEvent {

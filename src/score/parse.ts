@@ -1,4 +1,5 @@
-import type { NoteEvent, Score } from './types'
+import type { NoteEvent, Score, TempoName } from './types'
+import { isTempoName } from './tempo'
 
 export type { NoteEvent, Score } from './types'
 
@@ -25,6 +26,7 @@ export function parseScore(input: unknown): Score {
   }
   if (!isPositiveNumber(input.bpm)) throw new ScoreError('BPM precisa ser maior que zero.')
   if (!Array.isArray(input.notes)) throw new ScoreError('Partitura inválida.')
+  const tempo = readTempo(input.tempo)
 
   return {
     title: input.title,
@@ -33,6 +35,7 @@ export function parseScore(input: unknown): Score {
       beatValue: input.timeSignature.beatValue,
     },
     bpm: input.bpm,
+    ...(tempo ? { tempo } : {}),
     notes: input.notes.map(parseNote),
   }
 }
@@ -54,4 +57,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isPositiveNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+function readTempo(value: unknown): TempoName | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'string' && isTempoName(value)) return value
+  throw new ScoreError('Andamento inválido.')
 }
