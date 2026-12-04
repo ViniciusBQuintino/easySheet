@@ -1,7 +1,8 @@
 import { ScoreError } from './parse'
-import type { NoteEvent, Score } from './types'
+import type { ArticulationName, NoteEvent, Score, TechniqueName } from './types'
 
-const PITCH = /^[A-G](?:#|b)?[0-8]$/
+const PITCH = /^[A-G](?:##|bb|#|b)?[0-8]$/
+const PLAIN_BEATS = [4, 2, 1, 0.5, 0.25, 0.125, 0.0625]
 
 export function insertNote(score: Score, index: number, note: NoteEvent): Score {
   if (index < 0 || index > score.notes.length) throw new ScoreError('Índice inválido.')
@@ -28,7 +29,7 @@ export function changePitch(score: Score, index: number, pitch: string): Score {
   if ('rest' in current) throw new ScoreError('Pausa não tem altura.')
   if (!PITCH.test(pitch)) throw new ScoreError('Altura inválida.')
   const notes = score.notes.slice()
-  notes[index] = { pitch, beats: current.beats }
+  notes[index] = { ...current, pitch }
   return { ...score, notes }
 }
 
@@ -38,8 +39,36 @@ export function changeBeats(score: Score, index: number, beats: number): Score {
     throw new ScoreError('Duração precisa ser maior que zero.')
   }
   const notes = score.notes.slice()
-  notes[index] = 'rest' in current ? { rest: true, beats } : { pitch: current.pitch, beats }
+  notes[index] = { ...current, beats }
   return { ...score, notes }
+}
+
+export function setArticulation(score: Score, index: number, articulation?: ArticulationName): Score {
+  const current = assertIndex(score, index)
+  if ('rest' in current) throw new ScoreError('Pausa não tem articulação.')
+  const notes = score.notes.slice()
+  const next: NoteEvent = { ...current }
+  if (articulation) next.articulation = articulation
+  else delete next.articulation
+  notes[index] = next
+  return { ...score, notes }
+}
+
+export function setTechnique(score: Score, index: number, technique?: TechniqueName): Score {
+  const current = assertIndex(score, index)
+  if ('rest' in current) throw new ScoreError('Pausa não tem técnica.')
+  const notes = score.notes.slice()
+  const next: NoteEvent = { ...current }
+  if (technique) next.technique = technique
+  else delete next.technique
+  notes[index] = next
+  return { ...score, notes }
+}
+
+export function toggleDot(beats: number): number {
+  const plain = beats / 1.5
+  if (PLAIN_BEATS.some((item) => Math.abs(item - plain) < 1e-6)) return plain
+  return beats * 1.5
 }
 
 export function setBpm(score: Score, bpm: number): Score {

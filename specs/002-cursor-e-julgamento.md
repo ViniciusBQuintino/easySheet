@@ -20,3 +20,4 @@ A diferença de afinação é em cents. Até 20 cents, inclusive, a nota está c
 - CU-10. Desvio para baixo usa o mesmo limite do desvio para cima.
 - CU-11. Pausa não tem altura esperada, então não recebe julgamento de afinação.
 - CU-12. Frequência ouvida menor ou igual a zero é `wrong`.
+- CU-13. Um clique na pauta leva o cursor ao tempo daquele ponto, sem passar do fim nem voltar antes do zero.

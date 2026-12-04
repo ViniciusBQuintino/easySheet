@@ -10,7 +10,7 @@ const SEMITONE: Record<string, number> = {
 
 const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']
-const PITCH = /^([A-G])([#b]?)([0-8])$/
+const PITCH = /^([A-G])(##|bb|#|b)?([0-8])$/
 
 export type Judgment = 'correct' | 'close' | 'wrong'
 
@@ -18,8 +18,9 @@ export function pitchToMidi(pitch: string): number {
   const match = PITCH.exec(pitch)
   if (!match) throw new Error('Altura inválida.')
   const letter = match[1]
-  const accidental = match[2]
-  let semitone = SEMITONE[letter] + (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0)
+  const accidental = match[2] ?? ''
+  const shift = accidental === '##' ? 2 : accidental === '#' ? 1 : accidental === 'bb' ? -2 : accidental === 'b' ? -1 : 0
+  let semitone = SEMITONE[letter] + shift
   let octave = Number(match[3])
   if (semitone < 0) {
     semitone += 12

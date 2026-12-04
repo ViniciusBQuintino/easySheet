@@ -1,11 +1,12 @@
+import { keyAccidentals } from './key'
 import { timeline, totalBeats } from './timeline'
 import type { Score } from './types'
 
 export const BEAT_WIDTH = 56
-export const STAFF_LEFT = 48
+export const STAFF_LEFT = 28
 
 const LETTERS = 'CDEFGAB'
-const PITCH = /^([A-G])([#b]?)([0-8])$/
+const PITCH = /^([A-G])(##|bb|#|b)?([0-8])$/
 const LINE_GAP = 12
 const BOTTOM_LINE_Y = 96
 const STAFF_STEPS = [0, 2, 4, 6, 8]
@@ -24,17 +25,22 @@ export type LayoutNote = {
   originY: number
   staffStep: number | null
   ledgerSteps: number[]
-  accidental: '' | '#' | 'b'
+  accidental: '' | '#' | 'b' | '##' | 'bb'
   rest: boolean
 }
 
 export type LayoutBarline = { beat: number; x: number; y1: number; y2: number }
+
+export type LayoutClef = { x: number; y: number; originY: number }
+export type LayoutSignature = { pitch: string; x: number; y: number; originY: number }
 
 export type Layout = {
   notes: LayoutNote[]
   staffLineYs: StaffLine[]
   barlineBeats: number[]
   barlines: LayoutBarline[]
+  clefs: LayoutClef[]
+  signature: LayoutSignature[]
   systems: { originY: number }[]
   playheadX: (beat: number) => number
   originAt: (beat: number) => number
@@ -77,12 +83,14 @@ export function layoutScore(score: Score, options?: { maxWidth?: number }): Layo
   const measure = score.timeSignature.beats
   const end = totalBeats(score)
   const span = NOTE_INSET + measure * BEAT_WIDTH
+  const signature = keyAccidentals(score.key)
+  const left = STAFF_LEFT + signature.length * 14
   const lastBeat = end === 0 ? measure : Math.ceil(end / measure) * measure
   const measureCount = lastBeat / measure
   let perLine = measureCount
   if (options?.maxWidth && options.maxWidth > 0) {
     perLine = 1
-    while (perLine < measureCount && STAFF_LEFT + (perLine + 1) * span + RIGHT_PAD <= options.maxWidth) {
+    while (perLine < measureCount && left + (perLine + 1) * span + RIGHT_PAD <= options.maxWidth) {
       perLine += 1
     }
   }
@@ -96,7 +104,7 @@ export function layoutScore(score: Score, options?: { maxWidth?: number }): Layo
     const system = Math.floor(measureIndex / perLine)
     const column = measureIndex % perLine
     return {
-      x: STAFF_LEFT + column * span + NOTE_INSET + into * BEAT_WIDTH,
+      x: left + column * span + NOTE_INSET + into * BEAT_WIDTH,
       originY: system * SYSTEM_PITCH,
       system,
       column,
@@ -119,7 +127,7 @@ export function layoutScore(score: Score, options?: { maxWidth?: number }): Layo
       }
     }
     const step = staffStep(event.pitch)
-    const accidental = event.pitch.includes('#') ? '#' : event.pitch.includes('b') ? 'b' : ''
+    const accidental = writtenAccidental(event.pitch)
     return {
       index: event.index,
       x: placed.x,
@@ -149,18 +157,28 @@ export function layoutScore(score: Score, options?: { maxWidth?: number }): Layo
     const system = Math.floor(index / perLine)
     const column = index % perLine
     const originY = system * SYSTEM_PITCH
-    const left = STAFF_LEFT + column * span
-    barlines.push({ beat: index * measure, x: left, y1: originY + yForStep(8), y2: originY + yForStep(0) })
+    const leftEdge = left + column * span
+    barlines.push({ beat: index * measure, x: leftEdge, y1: originY + yForStep(8), y2: originY + yForStep(0) })
     const closesLine = column === perLine - 1 || index === measureCount - 1
     if (closesLine) {
       barlines.push({
         beat: (index + 1) * measure,
-        x: left + span,
+        x: leftEdge + span,
         y1: originY + yForStep(8),
         y2: originY + yForStep(0),
       })
     }
   }
+
+  const clefs: LayoutClef[] = []
+  const signatureMarks = systems.flatMap((system) =>
+    signature.map((item, index) => ({
+      pitch: item.pitch,
+      x: STAFF_LEFT + index * 14,
+      y: system.originY + yForStep(item.step),
+      originY: system.originY,
+    })),
+  )
 
   const systemAtY = (y: number) => {
     if (lineCount <= 1) return 0
@@ -172,21 +190,31 @@ export function layoutScore(score: Score, options?: { maxWidth?: number }): Layo
     staffLineYs,
     barlineBeats,
     barlines,
+    clefs,
+    signature: signatureMarks,
     systems,
     playheadX: (beat) => place(beat).x,
     originAt: (beat) => place(beat).originY,
     beatAt: (x, y) => {
       const system = systemAtY(y)
       const columns = Math.min(perLine, measureCount - system * perLine)
-      const column = Math.min(Math.max(columns - 1, 0), Math.max(0, Math.floor((x - STAFF_LEFT) / span)))
-      const into = Math.min(measure, Math.max(0, (x - STAFF_LEFT - column * span - NOTE_INSET) / BEAT_WIDTH))
+      const column = Math.min(Math.max(columns - 1, 0), Math.max(0, Math.floor((x - left) / span)))
+      const into = Math.min(measure, Math.max(0, (x - left - column * span - NOTE_INSET) / BEAT_WIDTH))
       return (system * perLine + column) * measure + into
     },
     stepAt: (y) => staffStepAtY(y - systemAtY(y) * SYSTEM_PITCH),
     top: VIEW_TOP,
-    width: STAFF_LEFT + Math.min(perLine, measureCount) * span + RIGHT_PAD,
+    width: left + Math.min(perLine, measureCount) * span + RIGHT_PAD,
     height: VIEW_BOTTOM + (lineCount - 1) * SYSTEM_PITCH - VIEW_TOP,
   }
+}
+
+function writtenAccidental(pitch: string): '' | '#' | 'b' | '##' | 'bb' {
+  if (pitch.includes('##')) return '##'
+  if (pitch.includes('bb')) return 'bb'
+  if (pitch.includes('#')) return '#'
+  if (pitch.includes('b')) return 'b'
+  return ''
 }
 
 function diatonic(pitch: string): number {

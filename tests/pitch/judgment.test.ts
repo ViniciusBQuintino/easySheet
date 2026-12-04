@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { judgePitch, midiToFrequency, pitchToMidi } from '../../src/pitch/pitch'
-import { playheadBeat } from '../../src/playhead/playhead'
+import { playheadBeat, seekBeat } from '../../src/playhead/playhead'
 
 function hzAtCents(pitch: string, cents: number): number {
   return midiToFrequency(pitchToMidi(pitch)) * 2 ** (cents / 1200)
@@ -43,5 +43,12 @@ describe('cursor e julgamento', () => {
   it('CU-12 frequência ouvida inválida é errada', () => {
     expect(judgePitch('G4', 0)).toBe('wrong')
     expect(judgePitch('G4', -1)).toBe('wrong')
+  })
+
+  it('CU-13 o clique fica entre o início e o fim da partitura', () => {
+    expect(seekBeat(-1, 8)).toBe(0)
+    expect(seekBeat(3.5, 8)).toBe(3.5)
+    expect(seekBeat(12, 8)).toBe(8)
+    expect(seekBeat(2, 0)).toBe(0)
   })
 })

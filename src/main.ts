@@ -12,17 +12,19 @@ import {
   updateUserScore,
   type LibraryData,
 } from './library/library'
-import { changeBeats, changePitch, removeNote, setBpm, setTimeSignature } from './score/edit'
+import { changeBeats, changePitch, insertNote, removeNote, setArticulation, setBpm, setTechnique, setTimeSignature, toggleDot } from './score/edit'
+import { spellAccidental, type AccidentalName } from './score/accidental'
 import { beamGroups } from './score/beams'
 import { yForStep, layoutScore, ledgerStepsFor, type LayoutNote } from './score/layout'
 import { appendBeam, appendNoteGlyph, appendRestGlyph, stemX } from './score/glyphs'
 import { insertionIndex, placeExistingNote, placeNewNote, placeNewRest } from './score/placement'
 import { parseScore } from './score/parse'
+import { KEY_SIGNATURES, setKey } from './score/key'
 import { noteAtBeat, timeline, totalBeats } from './score/timeline'
 import { playClick } from './metronome/click'
-import { metronomeOnsets } from './metronome/metronome'
-import { judgePitch, shiftPitch, type Judgment } from './pitch/pitch'
-import { playheadBeat } from './playhead/playhead'
+import { metronomeTicks, noteOnsets } from './metronome/metronome'
+import { judgePitch, midiToFrequency, pitchToMidi, shiftPitch, type Judgment } from './pitch/pitch'
+import { playheadBeat, seekBeat } from './playhead/playhead'
 import { TEMPO_MARKS, applyTempo, clearTempo, isTempoName } from './score/tempo'
 import './style.css'
 
@@ -33,7 +35,50 @@ const FIGURES = [
   { beats: 1, label: 'semínima' },
   { beats: 0.5, label: 'colcheia' },
   { beats: 0.25, label: 'semicolcheia' },
+  { beats: 0.125, label: 'fusa' },
+  { beats: 0.0625, label: 'semifusa' },
 ]
+const ACCIDENTALS: { id: AccidentalName; label: string }[] = [
+  { id: 'sharp', label: '♯' },
+  { id: 'flat', label: '♭' },
+  { id: 'natural', label: '♮' },
+  { id: 'double-sharp', label: '𝄪' },
+  { id: 'double-flat', label: '𝄫' },
+]
+const ARTICULATIONS = [
+  { id: 'staccato', label: 'Staccato' },
+  { id: 'legato', label: 'Legato' },
+  { id: 'tenuto', label: 'Tenuto' },
+  { id: 'accent', label: 'Acento' },
+  { id: 'fermata', label: 'Fermata' },
+] as const
+const TECHNIQUES = [
+  { id: 'pizzicato', label: 'Pizzicato' },
+  { id: 'up-bow', label: 'Arco ↑' },
+  { id: 'down-bow', label: 'Arco ↓' },
+  { id: 'vibrato', label: 'Vibrato' },
+  { id: 'harmonic', label: 'Harmônico' },
+  { id: 'spiccato', label: 'Spiccato' },
+  { id: 'detache', label: 'Detaché' },
+  { id: 'martele', label: 'Martelé' },
+  { id: 'tremolo', label: 'Tremolo' },
+] as const
+const MARKS: Record<string, string> = {
+  staccato: '•',
+  legato: '⌒',
+  tenuto: '–',
+  accent: '>',
+  fermata: '𝄐',
+  pizzicato: 'pizz.',
+  'up-bow': '∨',
+  'down-bow': '⊓',
+  vibrato: '∿',
+  harmonic: '°',
+  spiccato: 'spic.',
+  detache: 'dét.',
+  martele: 'mart.',
+  tremolo: '///',
+}
 
 let library: LibraryData = loadLibrary(localStorage)
 let openId: string | null = null
@@ -48,6 +93,7 @@ let beatOrigin = 0
 let frame = 0
 let heardHz = ''
 let metronomeOn = false
+let noteSoundOn = false
 let lastBeat = 0
 
 const root = document.querySelector('#app')
@@ -90,7 +136,7 @@ app.innerHTML = `
           <label class="title-field">Nome
             <input id="score-title" type="text" />
           </label>
-          <div class="controls">
+          <div class="controls playback">
             <button id="play" type="button">Tocar</button>
             <label>BPM
               <input id="bpm" type="number" min="25" max="220" step="1" />
@@ -99,42 +145,79 @@ app.innerHTML = `
               <input id="metronome" type="checkbox" />
               Metrônomo
             </label>
+            <label class="check">
+              <input id="note-sound" type="checkbox" />
+              Som na nota
+            </label>
           </div>
           <div class="sheet"><svg id="staff"></svg></div>
           <p id="status" class="status"></p>
         </section>
         <section class="card actions-card">
-          <h2>Ações</h2>
-          <p class="hint">Notas</p>
-          <div id="note-tokens" class="glyph-row"></div>
-          <p class="hint">Pausas</p>
-          <div id="rest-tokens" class="glyph-row"></div>
-          <div class="controls stack">
-            <label>Compasso
-              <select id="meter">
-                <option value="2">2/4</option>
-                <option value="3">3/4</option>
-                <option value="4">4/4</option>
-              </select>
-            </label>
-            <label>Andamento
-              <select id="tempo"></select>
-            </label>
-            <label>Frequência ouvida (Hz)
-              <input id="hz" type="number" min="0" step="0.01" placeholder="ex. 392" />
-            </label>
+          <div class="tabs" role="tablist">
+            <button id="tab-insert" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-insert">Inserir</button>
+            <button id="tab-score" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-score">Partitura</button>
+            <button id="tab-properties" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-properties">Propriedades</button>
           </div>
-          <div class="actions">
-            <button id="edit" class="secondary" type="button" aria-expanded="false">Editar</button>
-            <button id="duplicate-open" class="secondary" type="button">Duplicar</button>
-            <button id="remove" class="secondary" type="button">Remover</button>
+          <div id="panel-insert" class="tab-panel" role="tabpanel">
+            <p class="hint">Notas</p>
+            <div id="note-tokens" class="glyph-row"></div>
+            <p class="hint">Pausas</p>
+            <div id="rest-tokens" class="glyph-row"></div>
+            <p class="hint">Alterações</p>
+            <div id="accidental-tokens" class="glyph-row"></div>
+            <p class="hint">Articulação</p>
+            <div id="articulation-tokens" class="glyph-row"></div>
+            <p class="hint">Técnicas de violino</p>
+            <div id="technique-tokens" class="glyph-row"></div>
           </div>
-          <div class="edit" id="edit-panel" hidden>
-            <button id="pitch-up" class="secondary" type="button">Tom +</button>
-            <button id="pitch-down" class="secondary" type="button">Tom −</button>
-            <label>Figura
-              <select id="figure"></select>
-            </label>
+          <div id="panel-score" class="tab-panel" role="tabpanel" hidden>
+            <div class="controls stack">
+              <label>Clave
+                <select id="clef" disabled>
+                  <option>Sol</option>
+                </select>
+              </label>
+              <label>Compasso
+                <select id="meter">
+                  <option value="2">2/4</option>
+                  <option value="3">3/4</option>
+                  <option value="4">4/4</option>
+                </select>
+              </label>
+              <label>Andamento
+                <select id="tempo"></select>
+              </label>
+              <label>Armadura
+                <select id="key-signature"></select>
+              </label>
+            </div>
+            <div class="actions">
+              <button id="duplicate-open" class="secondary" type="button">Duplicar partitura</button>
+            </div>
+          </div>
+          <div id="panel-properties" class="tab-panel" role="tabpanel" hidden>
+            <p id="prop-summary" class="hint">Nenhuma nota selecionada.</p>
+            <p id="prop-frequency" class="hint"></p>
+            <div class="actions">
+              <button id="pitch-up" class="secondary" type="button">Tom +</button>
+              <button id="pitch-down" class="secondary" type="button">Tom −</button>
+              <button id="octave-up" class="secondary" type="button">Oitava +</button>
+              <button id="octave-down" class="secondary" type="button">Oitava −</button>
+              <button id="dot" class="secondary" type="button">Ponto</button>
+            </div>
+            <div class="controls stack">
+              <label>Duração
+                <select id="figure"></select>
+              </label>
+              <label>Frequência ouvida (Hz)
+                <input id="hz" type="number" min="0" step="0.01" placeholder="ex. 392" />
+              </label>
+            </div>
+            <div class="actions">
+              <button id="duplicate-note" class="secondary" type="button">Duplicar</button>
+              <button id="remove" class="secondary" type="button">Remover</button>
+            </div>
           </div>
         </section>
       </div>
@@ -149,14 +232,19 @@ const meterInput = query<HTMLSelectElement>('#meter')
 const tempoInput = query<HTMLSelectElement>('#tempo')
 const hzInput = query<HTMLInputElement>('#hz')
 const metronomeInput = query<HTMLInputElement>('#metronome')
+const noteSoundInput = query<HTMLInputElement>('#note-sound')
 const staff = query<SVGSVGElement>('#staff')
 const status = query('#status')
 const figure = query<HTMLSelectElement>('#figure')
-const editPanel = query<HTMLElement>('#edit-panel')
-const editButton = query<HTMLButtonElement>('#edit')
+const keyInput = query<HTMLSelectElement>('#key-signature')
+const propSummary = query('#prop-summary')
+const propFrequency = query('#prop-frequency')
 const sheetWrap = query<HTMLElement>('.sheet')
 const tokens = query('#note-tokens')
 const restTokens = query('#rest-tokens')
+const accidentalTokens = query('#accidental-tokens')
+const articulationTokens = query('#articulation-tokens')
+const techniqueTokens = query('#technique-tokens')
 const librarySection = query<HTMLElement>('#library')
 const editorSection = query<HTMLElement>('#editor')
 const searchInput = query<HTMLInputElement>('#search')
@@ -179,11 +267,39 @@ for (const mark of TEMPO_MARKS) {
   tempoInput.append(option)
 }
 
+for (const item of KEY_SIGNATURES) {
+  const option = document.createElement('option')
+  option.value = item.id
+  option.textContent = item.label
+  keyInput.append(option)
+}
+
 for (const item of FIGURES) {
   tokens.append(figureToken('note', item.beats, item.label))
   restTokens.append(figureToken('rest', item.beats, `pausa de ${item.label}`))
 }
 
+for (const item of ACCIDENTALS) {
+  accidentalTokens.append(textToken(item.label, `acidente ${item.label}`, () => applySelectedAccidental(item.id)))
+}
+for (const item of ARTICULATIONS) {
+  articulationTokens.append(textToken(item.label, item.label, () => applyArticulation(item.id)))
+}
+for (const item of TECHNIQUES) {
+  techniqueTokens.append(textToken(item.label, item.label, () => applyTechnique(item.id)))
+}
+
+for (const tab of ['insert', 'score', 'properties'] as const) {
+  query(`#tab-${tab}`).addEventListener('click', () => selectTab(tab))
+}
+
+sheetWrap.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return
+  const target = event.target
+  if (!(target instanceof Element) || target.closest('[data-index]')) return
+  const point = svgPoint(event)
+  seekPlayback(shown.beatAt(point.x, point.y))
+})
 sheetWrap.addEventListener('dragover', (event) => {
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
@@ -252,18 +368,33 @@ metronomeInput.addEventListener('change', () => {
   metronomeOn = metronomeInput.checked
   lastBeat = currentBeat()
 })
+noteSoundInput.addEventListener('change', () => {
+  noteSoundOn = noteSoundInput.checked
+  lastBeat = currentBeat()
+})
 query('#pitch-up').addEventListener('click', () => nudge(1))
 query('#pitch-down').addEventListener('click', () => nudge(-1))
+query('#octave-up').addEventListener('click', () => nudge(12))
+query('#octave-down').addEventListener('click', () => nudge(-12))
+query('#dot').addEventListener('click', () => {
+  const note = score.notes[selected]
+  if (!note) return
+  remember(changeBeats(score, selected, toggleDot(note.beats)))
+  renderStaff()
+  showStatus(currentBeat())
+})
+query('#duplicate-note').addEventListener('click', () => {
+  const note = score.notes[selected]
+  if (!note) return
+  remember(insertNote(score, selected + 1, { ...note }))
+  selected += 1
+  renderStaff()
+  showStatus(currentBeat())
+})
 figure.addEventListener('change', () => {
   remember(changeBeats(score, selected, Number(figure.value)))
   renderStaff()
   showStatus(currentBeat())
-})
-editButton.addEventListener('click', () => {
-  const open = editPanel.hidden
-  editPanel.hidden = !open
-  editButton.setAttribute('aria-expanded', String(open))
-  if (open) syncFigure()
 })
 query('#remove').addEventListener('click', () => {
   if (score.notes.length === 0) return
@@ -318,6 +449,13 @@ tempoInput.addEventListener('change', () => {
   bpmInput.value = String(score.bpm)
   showStatus(currentBeat())
 })
+keyInput.addEventListener('change', () => {
+  const name = keyInput.value
+  if (name === 'C' || name === 'G' || name === 'D' || name === 'A' || name === 'F' || name === 'Bb') {
+    remember(setKey(score, name))
+    renderStaff()
+  }
+})
 
 showLibrary()
 
@@ -371,6 +509,7 @@ function renderAll(beat: number) {
   bpmInput.value = String(score.bpm)
   meterInput.value = String(score.timeSignature.beats)
   tempoInput.value = score.tempo ?? ''
+  keyInput.value = score.key ?? 'C'
   renderStaff()
   moveCursor(beat)
   showStatus(beat)
@@ -468,6 +607,73 @@ function rowButton(label: string, onClick: () => void) {
   return button
 }
 
+function textToken(label: string, name: string, onClick: () => void) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'token text-token secondary'
+  button.textContent = label
+  button.setAttribute('aria-label', name)
+  button.addEventListener('click', onClick)
+  return button
+}
+
+function selectTab(name: 'insert' | 'score' | 'properties') {
+  for (const tab of ['insert', 'score', 'properties'] as const) {
+    const button = query<HTMLButtonElement>(`#tab-${tab}`)
+    const panel = query(`#panel-${tab}`)
+    const selectedTab = tab === name
+    button.setAttribute('aria-selected', String(selectedTab))
+    panel.hidden = !selectedTab
+  }
+}
+
+function applySelectedAccidental(accidental: AccidentalName) {
+  const note = score.notes[selected]
+  if (!note || !('pitch' in note)) return
+  remember(changePitch(score, selected, spellAccidental(note.pitch, accidental)))
+  renderStaff()
+  showStatus(currentBeat())
+}
+
+function applyArticulation(articulation: (typeof ARTICULATIONS)[number]['id']) {
+  const note = score.notes[selected]
+  if (!note || !('pitch' in note)) return
+  remember(setArticulation(score, selected, note.articulation === articulation ? undefined : articulation))
+  renderStaff()
+}
+
+function applyTechnique(technique: (typeof TECHNIQUES)[number]['id']) {
+  const note = score.notes[selected]
+  if (!note || !('pitch' in note)) return
+  remember(setTechnique(score, selected, note.technique === technique ? undefined : technique))
+  renderStaff()
+}
+
+function accidentalGlyph(accidental: string) {
+  if (accidental === '##') return '𝄪'
+  if (accidental === 'bb') return '𝄫'
+  if (accidental === '#') return '♯'
+  if (accidental === 'b') return '♭'
+  return ''
+}
+
+function appendExpression(
+  group: SVGGElement,
+  x: number,
+  y: number,
+  source: { articulation?: string; technique?: string },
+) {
+  const labels = [source.articulation, source.technique].flatMap((item) => (item && MARKS[item] ? [MARKS[item]] : []))
+  if (labels.length === 0) return
+  const text = svg<SVGTextElement>('text')
+  text.setAttribute('x', String(x + 10))
+  text.setAttribute('y', String(y - 16))
+  text.setAttribute('font-size', '12')
+  text.setAttribute('fill', '#1c1c1c')
+  text.textContent = labels.join(' ')
+  group.append(text)
+}
+
 function figureToken(kind: 'note' | 'rest', beats: number, label: string) {
   const token = document.createElement('div')
   token.className = 'token'
@@ -515,8 +721,17 @@ function renderStaff() {
   for (const system of layout.systems) {
     for (const line of layout.staffLineYs) {
       if (line.ledger) continue
-      staff.append(lineAt(28, layout.width - 16, system.originY + line.y))
+      staff.append(lineAt(16, layout.width - 16, system.originY + line.y))
     }
+  }
+  for (const item of layout.signature) {
+    const mark = svg<SVGTextElement>('text')
+    mark.setAttribute('x', String(item.x))
+    mark.setAttribute('y', String(item.y + 5))
+    mark.setAttribute('font-size', '18')
+    mark.setAttribute('fill', '#1c1c1c')
+    mark.textContent = item.pitch.includes('b') ? '♭' : '♯'
+    staff.append(mark)
   }
   for (const bar of layout.barlines) {
     const mark = lineAt(bar.x, bar.x, bar.y1, bar.y2)
@@ -576,11 +791,12 @@ function renderStaff() {
         accidental.setAttribute('y', String(note.y + 4))
         accidental.setAttribute('font-size', '16')
         accidental.setAttribute('fill', ink)
-        accidental.textContent = note.accidental
+        accidental.textContent = accidentalGlyph(note.accidental)
         group.append(accidental)
       }
       const stemDown = join?.stemDown ?? (note.staffStep ?? 0) >= 4
       appendNoteGlyph(group, note.x, note.y, source.beats, stemDown, ink, join?.stemEnd)
+      appendExpression(group, note.x, note.y, source)
     }
     group.style.touchAction = 'none'
     group.addEventListener('pointerdown', (event) => startNoteDrag(event, note.index))
@@ -673,16 +889,44 @@ function setStatus(text: string, judgment: Judgment | null) {
 function syncFigure() {
   const note = score.notes[selected]
   const known = FIGURES.some((item) => item.beats === note?.beats)
+  const pitched = Boolean(note && 'pitch' in note)
   figure.disabled = !note
-  query<HTMLButtonElement>('#pitch-up').disabled = !note || !('pitch' in note)
-  query<HTMLButtonElement>('#pitch-down').disabled = !note || !('pitch' in note)
+  query<HTMLButtonElement>('#pitch-up').disabled = !pitched
+  query<HTMLButtonElement>('#pitch-down').disabled = !pitched
+  query<HTMLButtonElement>('#octave-up').disabled = !pitched
+  query<HTMLButtonElement>('#octave-down').disabled = !pitched
+  query<HTMLButtonElement>('#dot').disabled = !note
   query<HTMLButtonElement>('#remove').disabled = score.notes.length === 0
+  query<HTMLButtonElement>('#duplicate-note').disabled = !note
   if (note && known) figure.value = String(note.beats)
+  if (!note) {
+    propSummary.textContent = 'Nenhuma nota selecionada.'
+    propFrequency.textContent = ''
+    return
+  }
+  if (!pitched || !('pitch' in note)) {
+    propSummary.textContent = 'Pausa selecionada.'
+    propFrequency.textContent = ''
+    return
+  }
+  propSummary.textContent = `Altura ${note.pitch}`
+  propFrequency.textContent = `Frequência ${midiToFrequency(pitchToMidi(note.pitch)).toFixed(1)} Hz`
 }
 
 function soundBetween(fromBeat: number, toBeat: number) {
-  const hits = metronomeOnsets(metronomeOn, timeline(score), fromBeat, toBeat)
-  for (let index = 0; index < hits.length; index += 1) playClick()
+  const events = timeline(score)
+  const clicks = metronomeTicks(metronomeOn, fromBeat, toBeat).length + noteOnsets(noteSoundOn, events, fromBeat, toBeat).length
+  for (let index = 0; index < clicks; index += 1) playClick()
+}
+
+function seekPlayback(beat: number) {
+  const at = seekBeat(beat, totalBeats(score))
+  beatOrigin = at
+  if (playing) startedAt = performance.now()
+  soundBetween(at - 0.001, at)
+  lastBeat = at
+  moveCursor(at)
+  showStatus(at)
 }
 
 function snappedStep(y: number): number {
@@ -730,8 +974,9 @@ function startNoteDrag(event: PointerEvent, index: number) {
     staff.querySelector('#drag-preview')?.remove()
     if (!dragged) {
       selected = index
+      const point = svgPoint(upEvent)
+      seekPlayback(shown.beatAt(point.x, point.y))
       renderStaff()
-      showStatus(currentBeat())
       return
     }
     pausePlayback()
@@ -748,14 +993,15 @@ function paintDragPreview(index: number, x: number, y: number, origin: LayoutNot
   const source = score.notes[index]
   if (!source) return
   const ink = '#8f2d2d'
+  const originY = systemOrigin(y)
   if (origin.rest) {
-    appendRestGlyph(preview, x, yForStep(4), source.beats, ink)
+    appendRestGlyph(preview, x, originY + yForStep(4), source.beats, ink)
     return
   }
   const step = snappedStep(y)
-  const noteY = yForStep(step)
+  const noteY = originY + yForStep(step)
   for (const ledger of ledgerStepsFor(step)) {
-    preview.append(lineAt(x - 12, x + 12, yForStep(ledger)))
+    preview.append(lineAt(x - 12, x + 12, originY + yForStep(ledger)))
   }
   if (origin.staffStep === step && origin.accidental) {
     const accidental = svg<SVGTextElement>('text')
@@ -763,7 +1009,7 @@ function paintDragPreview(index: number, x: number, y: number, origin: LayoutNot
     accidental.setAttribute('y', String(noteY + 4))
     accidental.setAttribute('font-size', '16')
     accidental.setAttribute('fill', ink)
-    accidental.textContent = origin.accidental
+    accidental.textContent = accidentalGlyph(origin.accidental)
     preview.append(accidental)
   }
   appendNoteGlyph(preview, x, noteY, source.beats, step >= 4, ink)
